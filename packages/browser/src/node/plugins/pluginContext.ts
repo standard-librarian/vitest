@@ -11,7 +11,10 @@ const ID_CONTEXT = 'vitest/browser'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
-export default function BrowserContext(contribution: BrowserServerContribution): Plugin {
+export default function BrowserContext(
+  contribution: BrowserServerContribution,
+  distDir: string = __dirname,
+): Plugin {
   return {
     name: 'vitest:browser:virtual-module:context',
     enforce: 'pre',
@@ -26,13 +29,17 @@ export default function BrowserContext(contribution: BrowserServerContribution):
     load(id) {
       const globalServer = contribution.parent as ParentBrowserProject
       if (id === VIRTUAL_ID_CONTEXT) {
-        return generateContextFile.call(this, globalServer)
+        return generateContextFile.call(this, globalServer, distDir)
       }
     },
   }
 }
 
-async function generateContextFile(this: Rollup.PluginContext, globalServer: ParentBrowserProject) {
+async function generateContextFile(
+  this: Rollup.PluginContext,
+  globalServer: ParentBrowserProject,
+  distDir: string,
+) {
   const commands = Object.keys(globalServer.commands)
   // The provider instance is initialized lazily when a page opens, so reading
   // `child.provider` here races and can be `undefined` before the first page is
@@ -52,15 +59,15 @@ async function generateContextFile(this: Rollup.PluginContext, globalServer: Par
   const commandsCode = commands
     .filter((command) => !command.startsWith('__vitest'))
     .map((command) => {
-      return `    ["${command}"]: (...args) => __vitest_browser_runner__.commands.triggerCommand("${command}", args),`
+      return `    [${JSON.stringify(command)}]: (...args) => __vitest_browser_runner__.commands.triggerCommand(${JSON.stringify(command)}, args),`
     })
     .join('\n')
 
   const userEventNonProviderImport = await getUserEventImport(provider, this.resolve.bind(this))
-  const distContextPath = slash(`/@fs/${resolve(__dirname, 'context.js')}`)
+  const distContextPath = slash(`/@fs/${resolve(distDir, 'context.js')}`)
 
   return `
-import { page, createUserEvent, cdp, locators, utils } from '${distContextPath}'
+import { page, createUserEvent, cdp, locators, utils } from ${JSON.stringify(distContextPath)}
 ${userEventNonProviderImport}
 
 export const server = {
@@ -92,6 +99,6 @@ async function getUserEventImport(
     throw new Error(`Failed to resolve user-event package from ${previewDistRoot}`)
   }
   return `\
-import { userEvent as _userEventSetup } from '${slash(`/@fs/${resolved.id}`)}'
+import { userEvent as _userEventSetup } from ${JSON.stringify(slash(`/@fs/${resolved.id}`))}
 `
 }
